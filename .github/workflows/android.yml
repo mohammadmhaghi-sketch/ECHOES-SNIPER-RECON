@@ -15,7 +15,7 @@ jobs:
 
     steps:
       - name: Get project files
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Export APK
         run: |
@@ -24,7 +24,7 @@ jobs:
           godot --headless --path . --export-debug "Android" build/ECHOES-Sniper-Recon.apk
 
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ECHOES-Sniper-Recon-APK
           path: project/build/*.apk
