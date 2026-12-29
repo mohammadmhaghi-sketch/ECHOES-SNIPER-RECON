@@ -31,32 +31,57 @@ func _build_body() -> void:
 	collision.shape = capsule
 	collision.position.y = 0.9
 	add_child(collision)
-	var uniform := Color(0.16, 0.22, 0.18) if team_id == 0 else Color(0.27, 0.19, 0.14)
-	var armor := Color(0.10, 0.13, 0.12) if team_id == 0 else Color(0.18, 0.16, 0.13)
-	_part(CapsuleMesh.new(), Vector3(0, 1.02, 0), Vector3.ONE, uniform)
-	_part(SphereMesh.new(), Vector3(0, 1.82, 0), Vector3(0.72, 0.78, 0.72), Color(0.48, 0.38, 0.29))
-	_part(BoxMesh.new(), Vector3(0, 1.08, -0.02), Vector3(0.68, 0.52, 0.42), armor)
-	_part(BoxMesh.new(), Vector3(-0.43, 1.16, 0), Vector3(0.22, 0.55, 0.24), uniform)
-	_part(BoxMesh.new(), Vector3(0.43, 1.16, 0), Vector3(0.22, 0.55, 0.24), uniform)
-	_part(BoxMesh.new(), Vector3(-0.18, 0.38, 0), Vector3(0.23, 0.72, 0.25), armor)
-	_part(BoxMesh.new(), Vector3(0.18, 0.38, 0), Vector3(0.23, 0.72, 0.25), armor)
-	_part(BoxMesh.new(), Vector3(0, 1.97, 0), Vector3(0.48, 0.18, 0.48), Color(0.10, 0.12, 0.11))
-	var rifle := MeshInstance3D.new()
-	var rifle_mesh := BoxMesh.new()
-	rifle_mesh.size = Vector3(0.10, 0.10, 0.72)
-	rifle.mesh = rifle_mesh
-	rifle.position = Vector3(0.25, 1.15, -0.35)
-	rifle.material_override = _material(Color(0.07, 0.08, 0.07))
-	add_child(rifle)
+
+	var uniform := Color(0.17, 0.22, 0.18) if team_id == 0 else Color(0.30, 0.20, 0.14)
+	var armor := Color(0.085, 0.11, 0.10) if team_id == 0 else Color(0.16, 0.13, 0.10)
+	var webbing := Color(0.30, 0.27, 0.19)
+	var skin := Color(0.43, 0.33, 0.25)
+	var boot := Color(0.065, 0.07, 0.065)
+
+	# Combat uniform and plate carrier.
+	_part(CapsuleMesh.new(), Vector3(0, 1.02, 0), Vector3(0.82, 1.0, 0.72), uniform)
+	_part(BoxMesh.new(), Vector3(0, 1.12, -0.035), Vector3(0.72, 0.62, 0.43), armor)
+	_part(BoxMesh.new(), Vector3(0, 1.32, -0.255), Vector3(0.48, 0.28, 0.045), webbing)
+	for side in [-1.0, 1.0]:
+		_part(BoxMesh.new(), Vector3(side * 0.22, 1.03, -0.27), Vector3(0.16, 0.22, 0.08), webbing)
+		_part(BoxMesh.new(), Vector3(side * 0.40, 1.31, 0), Vector3(0.22, 0.28, 0.30), armor)
+		_part(CapsuleMesh.new(), Vector3(side * 0.43, 0.88, -0.02), Vector3(0.55, 0.76, 0.55), uniform)
+		_part(CapsuleMesh.new(), Vector3(side * 0.44, 0.52, -0.10), Vector3(0.40, 0.65, 0.42), uniform)
+		_part(BoxMesh.new(), Vector3(side * 0.18, 0.40, -0.02), Vector3(0.24, 0.72, 0.30), armor)
+		_part(BoxMesh.new(), Vector3(side * 0.18, 0.12, -0.10), Vector3(0.27, 0.22, 0.40), boot)
+		_part(BoxMesh.new(), Vector3(side * 0.18, 0.47, -0.19), Vector3(0.29, 0.17, 0.09), armor)
+		_part(BoxMesh.new(), Vector3(side * 0.43, 0.48, -0.16), Vector3(0.18, 0.16, 0.16), armor)
+
+	# Neck, head, helmet, goggles and headset.
+	_part(CylinderMesh.new(), Vector3(0, 1.72, 0), Vector3(0.24, 0.16, 0.24), skin)
+	_part(SphereMesh.new(), Vector3(0, 1.91, -0.015), Vector3(0.68, 0.76, 0.66), skin)
+	_part(SphereMesh.new(), Vector3(0, 2.04, 0.01), Vector3(0.76, 0.46, 0.74), armor)
+	_part(BoxMesh.new(), Vector3(0, 1.96, -0.30), Vector3(0.50, 0.13, 0.045), Color(0.045, 0.07, 0.075))
+	_part(BoxMesh.new(), Vector3(0, 2.20, 0.02), Vector3(0.58, 0.10, 0.54), uniform)
+	_part(BoxMesh.new(), Vector3(0, 2.27, 0.02), Vector3(0.38, 0.06, 0.36), armor)
+	_part(CylinderMesh.new(), Vector3(-0.36, 1.92, 0), Vector3(0.11, 0.20, 0.11), armor)
+	_part(CylinderMesh.new(), Vector3(0.36, 1.92, 0), Vector3(0.11, 0.20, 0.11), armor)
+
+	# Backpack, radio antenna, utility belt and knee protection.
+	_part(BoxMesh.new(), Vector3(0, 1.18, 0.29), Vector3(0.48, 0.58, 0.24), uniform)
+	_part(BoxMesh.new(), Vector3(0, 0.77, -0.015), Vector3(0.70, 0.12, 0.43), webbing)
+	_part(CylinderMesh.new(), Vector3(0.25, 1.72, 0.27), Vector3(0.018, 0.46, 0.018), armor)
+	_part(BoxMesh.new(), Vector3(-0.29, 1.08, -0.30), Vector3(0.15, 0.20, 0.10), webbing)
+	_part(BoxMesh.new(), Vector3(0.29, 1.08, -0.30), Vector3(0.15, 0.20, 0.10), webbing)
+
+	# Compact rifle silhouette held across the chest.
+	_part(BoxMesh.new(), Vector3(0.18, 1.18, -0.43), Vector3(0.11, 0.10, 0.82), Color(0.055, 0.065, 0.06))
+	_part(BoxMesh.new(), Vector3(0.18, 1.13, -0.34), Vector3(0.12, 0.22, 0.18), armor)
+	_part(BoxMesh.new(), Vector3(0.18, 1.28, -0.48), Vector3(0.14, 0.08, 0.22), armor)
+	_part(CylinderMesh.new(), Vector3(0.18, 1.18, -0.88), Vector3(0.035, 0.28, 0.035), Color(0.045, 0.05, 0.045))
 	health_tag = Label3D.new()
 	health_tag.text = bot_name
-	health_tag.position = Vector3(0, 2.35, 0)
-	health_tag.font_size = 28
+	health_tag.position = Vector3(0, 2.55, 0)
+	health_tag.font_size = 24
 	health_tag.pixel_size = 0.006
 	health_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	health_tag.modulate = Color(0.9, 0.92, 0.82)
 	add_child(health_tag)
-
 func _material(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
