@@ -1,0 +1,30 @@
+
+name: Build ECHOES Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+
+    steps:
+      - name: Get project files
+        uses: actions/checkout@v4
+
+      - name: Export APK
+        run: |
+          cd project
+          mkdir -p build
+          godot --headless --path . --export-debug "Android" build/ECHOES-Sniper-Recon.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ECHOES-Sniper-Recon-APK
+          path: project/build/*.apk
