@@ -253,6 +253,23 @@ func _build_arena() -> void:
 	_box("Raised loading dock", Vector3(0, 0.45, -37), Vector3(24, 0.9, 5), Color(0.34, 0.36, 0.34))
 	_box("Ramp", Vector3(0, 0.2, -33.2), Vector3(10, 0.4, 2.8), Color(0.28, 0.30, 0.29))
 
+	# Layered industrial set dressing: cover lanes, cable drums and loading equipment.
+	for i in range(6):
+		var px := -34.0 + float(i) * 13.5
+		_box("Roadside Jersey Barrier", Vector3(px, 0.62, 16.0), Vector3(4.2, 1.24, 0.72), Color(0.38, 0.39, 0.35))
+		_box("Barrier Stripe", Vector3(px, 1.02, 15.62), Vector3(1.0, 0.12, 0.035), Color(0.72, 0.56, 0.25), false)
+	for i in range(5):
+		var pz := -26.0 + float(i) * 12.0
+		_box("Pallet Stack", Vector3(34.0, 0.48, pz), Vector3(2.4, 0.96, 2.0), Color(0.27, 0.22, 0.16))
+		_box("Pallet Top Slat", Vector3(34.0, 1.02, pz), Vector3(2.7, 0.12, 2.2), Color(0.39, 0.31, 0.22))
+	for pos in [Vector3(-17, 0.85, -16), Vector3(17, 0.85, 16), Vector3(-34, 0.85, 28), Vector3(34, 0.85, -28)]:
+		_cylinder("Cable Reel", pos, 0.82, 1.7, Color(0.25, 0.22, 0.17))
+		_cylinder("Cable Reel Hub", pos + Vector3(0, 0, -0.88), 0.22, 0.12, Color(0.10, 0.11, 0.10))
+	for x in [-12.0, 12.0]:
+		for z in [-22.0, 22.0]:
+			_box("Steel Support", Vector3(x, 2.0, z), Vector3(0.22, 4.0, 0.22), Color(0.13, 0.16, 0.16))
+			_box("Overhead Beam", Vector3(x, 4.0, z), Vector3(5.5, 0.18, 0.22), Color(0.16, 0.18, 0.17))
+
 func _build_player() -> void:
 	player = CharacterBody3D.new()
 	player.name = "Player"
@@ -285,42 +302,98 @@ func _build_weapon() -> void:
 	if is_instance_valid(weapon_root):
 		weapon_root.queue_free()
 	weapon_root = Node3D.new()
+	weapon_root.name = "FirstPersonWeapon"
 	weapon_root.position = weapon_home
 	camera.add_child(weapon_root)
 	var data: Dictionary = weapons[weapon_index]
-	var base := Color(0.12, 0.14, 0.14)
-	var accent := Color(0.30, 0.34, 0.31)
-	var barrel_length := 0.55
+	var base := Color(0.075, 0.085, 0.082)
+	var polymer := Color(0.19, 0.21, 0.19)
+	var metal := Color(0.105, 0.12, 0.12)
+	var grip := Color(0.11, 0.12, 0.105)
+	var barrel_length := 0.72
 	if data["role"] == "SNIPER":
-		barrel_length = 0.95
+		barrel_length = 1.18
 	elif data["role"] == "SHOTGUN":
-		barrel_length = 0.42
+		barrel_length = 0.55
 	elif data["role"] == "PISTOL":
-		barrel_length = 0.25
-	_piece(weapon_root, Vector3(0.18, 0.17, 0.55), Vector3(0, 0, 0), base)
-	_piece(weapon_root, Vector3(0.14, 0.11, 0.34), Vector3(0, -0.02, -0.38), accent)
-	_piece(weapon_root, Vector3(0.13, 0.24, 0.15), Vector3(0, -0.18, 0.03), base)
-	_piece(weapon_root, Vector3(0.14, 0.24, 0.17), Vector3(0, -0.19, -0.18), accent)
-	var barrel := MeshInstance3D.new()
-	var cylinder := CylinderMesh.new()
-	cylinder.top_radius = 0.035
-	cylinder.bottom_radius = 0.045
-	cylinder.height = barrel_length
-	barrel.mesh = cylinder
-	barrel.rotation.x = PI / 2.0
-	barrel.position = Vector3(0, 0.02, -0.48 - barrel_length * 0.42)
-	barrel.material_override = _mat(Color(0.07, 0.08, 0.08), 0.65, 0.3)
-	weapon_root.add_child(barrel)
-	if data["role"] == "SNIPER":
-		_piece(weapon_root, Vector3(0.12, 0.18, 0.42), Vector3(0, 0.15, -0.03), Color(0.07, 0.08, 0.08))
-		_piece(weapon_root, Vector3(0.1, 0.24, 0.18), Vector3(0, 0.29, -0.03), accent)
-	if data["role"] == "SHOTGUN":
-		_piece(weapon_root, Vector3(0.08, 0.08, 0.42), Vector3(0.07, 0.08, -0.47), Color(0.08, 0.08, 0.07))
-	if data["role"] == "SMG" or data["role"] == "ASSAULT":
-		_piece(weapon_root, Vector3(0.22, 0.08, 0.28), Vector3(0, 0.14, -0.05), accent)
-	magazine_visual = _piece(weapon_root, Vector3(0.12, 0.25, 0.14), Vector3(0, -0.30, -0.15), Color(0.08, 0.09, 0.09))
-	_piece(weapon_root, Vector3(0.11, 0.12, 0.18), Vector3(0, -0.12, 0.23), Color(0.16, 0.17, 0.15))
+		barrel_length = 0.30
 
+	# Receiver, handguard and stock.
+	_piece(weapon_root, Vector3(0.19, 0.17, 0.54), Vector3(0, 0, -0.02), base, 0.55)
+	_piece(weapon_root, Vector3(0.145, 0.12, 0.42), Vector3(0, -0.015, -0.43), polymer)
+	_piece(weapon_root, Vector3(0.15, 0.16, 0.32), Vector3(0, 0.015, 0.30), polymer)
+	_piece(weapon_root, Vector3(0.125, 0.25, 0.14), Vector3(0, -0.19, 0.04), grip)
+	_piece(weapon_root, Vector3(0.12, 0.10, 0.22), Vector3(0, -0.29, 0.22), polymer)
+	_piece(weapon_root, Vector3(0.055, 0.045, 0.24), Vector3(0, 0.105, -0.40), metal)
+	_piece(weapon_root, Vector3(0.24, 0.035, 0.42), Vector3(0, 0.105, -0.36), base)
+	_piece(weapon_root, Vector3(0.035, 0.045, 0.36), Vector3(0, 0.145, -0.38), metal)
+
+	# Barrel, muzzle device and front sight.
+	var barrel := MeshInstance3D.new()
+	var barrel_mesh := CylinderMesh.new()
+	barrel_mesh.top_radius = 0.027
+	barrel_mesh.bottom_radius = 0.036
+	barrel_mesh.height = barrel_length
+	barrel.mesh = barrel_mesh
+	barrel.rotation.x = PI / 2.0
+	barrel.position = Vector3(0, 0.015, -0.57 - barrel_length * 0.48)
+	barrel.material_override = _mat(Color(0.045, 0.052, 0.05), 0.82, 0.24)
+	weapon_root.add_child(barrel)
+	_piece(weapon_root, Vector3(0.075, 0.075, 0.11), Vector3(0, 0.015, -0.57 - barrel_length), metal, 0.75)
+	_piece(weapon_root, Vector3(0.055, 0.11, 0.06), Vector3(0, 0.14, -0.68), base)
+	_piece(weapon_root, Vector3(0.055, 0.11, 0.06), Vector3(0, 0.14, 0.02), base)
+
+	# Magazine with visible base plate and ribs.
+	magazine_visual = _piece(weapon_root, Vector3(0.125, 0.28, 0.16), Vector3(0, -0.31, -0.13), Color(0.065, 0.075, 0.07), 0.35)
+	_piece(weapon_root, Vector3(0.14, 0.035, 0.18), Vector3(0, -0.455, -0.13), metal, 0.7)
+	for rib in range(3):
+		_piece(weapon_root, Vector3(0.132, 0.012, 0.012), Vector3(0, -0.25 - float(rib) * 0.055, -0.215), polymer)
+
+	# Optic and rail details vary by weapon class.
+	if data["role"] == "SNIPER":
+		_piece(weapon_root, Vector3(0.12, 0.15, 0.40), Vector3(0, 0.20, -0.12), base, 0.65)
+		_piece(weapon_root, Vector3(0.09, 0.10, 0.11), Vector3(0, 0.24, -0.34), metal, 0.8)
+		_piece(weapon_root, Vector3(0.09, 0.10, 0.11), Vector3(0, 0.24, 0.10), metal, 0.8)
+		_piece(weapon_root, Vector3(0.12, 0.09, 0.20), Vector3(0, 0.32, -0.12), polymer)
+	elif data["role"] == "SHOTGUN":
+		_piece(weapon_root, Vector3(0.075, 0.075, 0.48), Vector3(0.075, 0.065, -0.52), metal, 0.7)
+	elif data["role"] in ["ASSAULT", "SMG", "LMG"]:
+		_piece(weapon_root, Vector3(0.16, 0.13, 0.22), Vector3(0, 0.22, -0.10), base)
+		_piece(weapon_root, Vector3(0.12, 0.08, 0.12), Vector3(0, 0.30, -0.10), metal, 0.8)
+		_piece(weapon_root, Vector3(0.045, 0.055, 0.20), Vector3(0, 0.17, -0.40), metal, 0.8)
+
+	# First-person forearms, gloves and support hand.
+	var sleeve_mat := _mat(Color(0.20, 0.23, 0.20), 0.0, 0.95)
+	var glove_mat := _mat(Color(0.075, 0.085, 0.075), 0.0, 0.9)
+	var left_arm := MeshInstance3D.new()
+	var arm_mesh := CapsuleMesh.new()
+	arm_mesh.radius = 0.105
+	arm_mesh.height = 0.72
+	left_arm.mesh = arm_mesh
+	left_arm.position = Vector3(-0.31, -0.39, -0.28)
+	left_arm.rotation.z = -0.78
+	left_arm.rotation.x = -0.18
+	left_arm.material_override = sleeve_mat
+	weapon_root.add_child(left_arm)
+	var right_arm := MeshInstance3D.new()
+	var right_mesh := CapsuleMesh.new()
+	right_mesh.radius = 0.11
+	right_mesh.height = 0.62
+	right_arm.mesh = right_mesh
+	right_arm.position = Vector3(0.27, -0.39, 0.16)
+	right_arm.rotation.z = 0.58
+	right_arm.rotation.x = -0.12
+	right_arm.material_override = sleeve_mat
+	weapon_root.add_child(right_arm)
+	_piece(weapon_root, Vector3(0.17, 0.12, 0.19), Vector3(-0.17, -0.29, -0.49), Color(0.085, 0.095, 0.08))
+	_piece(weapon_root, Vector3(0.15, 0.13, 0.16), Vector3(0.17, -0.30, 0.02), Color(0.085, 0.095, 0.08))
+	var glove_detail := _piece(weapon_root, Vector3(0.16, 0.035, 0.08), Vector3(-0.17, -0.225, -0.49), Color(0.16, 0.17, 0.14))
+	glove_detail.rotation.z = -0.12
+
+	# Sniper rifle gets a longer stock and a distinct cheek rest.
+	if data["role"] == "SNIPER":
+		_piece(weapon_root, Vector3(0.17, 0.20, 0.40), Vector3(0, -0.02, 0.39), polymer)
+		_piece(weapon_root, Vector3(0.19, 0.07, 0.18), Vector3(0, 0.13, 0.24), base)
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
