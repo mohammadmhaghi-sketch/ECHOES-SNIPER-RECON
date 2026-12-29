@@ -1,39 +1,23 @@
-# ECHOES — Sniper Recon (Godot prototype)
+# ECHOES — Sniper Recon
 
-This is an early playable vertical slice, not a finished commercial game.
+Offline first-person tactical shooter prototype for Android, built with Godot 4.3.
 
-## Target device
-Designed as a lightweight starting point for Redmi Note 10 Pro (Snapdragon 732G / Adreno 618).
-Uses Godot 4.x Compatibility renderer to favor broad mobile support.
+## Current playable build
+- Compact industrial compound arena with multiple lanes, hard cover, containers, warehouses, drums and elevated sight lines.
+- Six weapons with separate damage, fire rate, magazine, reserve ammo, reload time, range and spread: M4A1, Viper-9, M200, Breacher, Raven-46 and Sidekick.
+- Three modes: Team Deathmatch, Free-for-All and Survival waves.
+- Enemy operators with team-aware targeting, line-of-sight checks, strafing, pursuit and combat.
+- Aim-down-sights, recoil, muzzle flash, hit feedback, bullet tracers, reload animation, grenades and generated sound effects.
+- Touch controls plus keyboard and mouse controls.
+- No network calls, login, ads or online dependency in gameplay.
 
-## Current prototype features
-- 3D rooftop overlook and procedural city blocks
-- Cinematic dusk lighting, shadows, fog-free clear skyline and restrained glow
-- Touch drag to aim; desktop mouse drag to aim
-- Optics zoom toggle
-- Moving recon contact
-- Observe action and a simple mission objective
-- Fire action with basic aim-alignment check
+## Controls
+Mobile: left side drag to move; right side drag to look; on-screen FIRE, AIM, RELOAD, SWAP, GRENADE and JUMP buttons.
 
-## Open and run
-1. Install Godot 4.3 or newer on a desktop computer.
-2. Import this folder by opening `project.godot`.
-3. Press Play.
+Desktop: WASD move, mouse look/fire, right mouse aim, Shift sprint, Space jump, R reload, Q swap, G grenade, number keys 1–6 select weapons, Escape releases mouse.
 
-## Android build
-To create an installable APK:
-1. Install matching Godot export templates.
-2. Install Android SDK/JDK and configure them in Editor Settings.
-3. Add an Android export preset and export APK.
-4. Sign the APK for installation.
+## Build
+Open the project folder in Godot 4.3. The Android export preset is named Android and targets arm64-v8a.
 
-The project has not been compiled or tested on a physical Redmi Note 10 Pro yet.
-The current prototype is intentionally small; it does not yet include a full weapon model,
-mission campaign, save system, enemy AI, or production-quality animation/audio.
-
-
-## Prototype 0.2 — manual bolt-action animation
-- Added a lightweight first-person rifle model built from primitive meshes.
-- Added a staged bolt cycle: lift handle, pull rearward, pause, push forward, rotate down to lock.
-- Added 5-round ammo counter logic, reload button, R-key reload for desktop testing, and recoil motion.
-- Touch users can use the on-screen CYCLE BOLT button.
+## Honest scope note
+This is a playable prototype, not a finished Call of Duty Mobile equivalent. Character and weapon meshes are procedural placeholder art; premium scanned models, authored animations, voice acting, richer sound design, navigation baking and device profiling remain separate production tasks.

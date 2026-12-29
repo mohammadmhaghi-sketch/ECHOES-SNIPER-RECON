@@ -1,485 +1,776 @@
 extends Node3D
 
-# ECHOES: a compact, touch-friendly vertical-slice prototype.
-# Controls: drag right side to aim, tap FIRE, tap OPTICS to zoom.
-# Desktop testing: mouse drag + left click; WASD to move.
+const BOT_SCRIPT = preload("res://scripts/bot.gd")
+const PLAYER_TEAM = 0
 
-var camera: Camera3D
 var player: CharacterBody3D
-var target: Node3D
-var target_mesh: MeshInstance3D
-var hud: CanvasLayer
-var aim_label: Label
-var mission_label: Label
-var status_label: Label
-var fire_button: Button
-var optics_button: Button
-var move_left := false
-var move_right := false
-var move_forward := false
-var move_back := false
-var dragging := false
-var last_pointer := Vector2.ZERO
-var yaw := 0.0
-var pitch := -0.08
-var zoomed := false
-var shot_cooldown := 0.0
-var target_phase := 0.0
-var objective_complete := false
-var base_fov := 72.0
+var camera: Camera3D
 var weapon_root: Node3D
-var bolt_carrier: Node3D
-var bolt_handle: Node3D
-var reload_button: Button
-var ammo := 5
+var magazine_visual: MeshInstance3D
+var hud: Control
+var health_label: Label
+var ammo_label: Label
+var score_label: Label
+var status_label: Label
+var weapon_label: Label
+var mode_button: Button
+var bots: Array = []
+var weapon_index := 0
+var weapons := [
+	{"name":"M4A1", "role":"ASSAULT", "damage":28.0, "rpm":690.0, "mag_size":30, "ammo":30, "reserve":120, "auto":true, "reload":1.8, "range":85.0, "spread":0.009},
+	{"name":"Viper-9", "role":"SMG", "damage":21.0, "rpm":900.0, "mag_size":36, "ammo":36, "reserve":144, "auto":true, "reload":1.5, "range":55.0, "spread":0.015},
+	{"name":"M200", "role":"SNIPER", "damage":95.0, "rpm":48.0, "mag_size":5, "ammo":5, "reserve":35, "auto":false, "reload":2.5, "range":150.0, "spread":0.001},
+	{"name":"Breacher", "role":"SHOTGUN", "damage":11.0, "rpm":75.0, "mag_size":8, "ammo":8, "reserve":48, "auto":false, "reload":2.1, "range":28.0, "spread":0.075},
+	{"name":"Raven-46", "role":"LMG", "damage":25.0, "rpm":760.0, "mag_size":60, "ammo":60, "reserve":180, "auto":true, "reload":3.0, "range":90.0, "spread":0.018},
+	{"name":"Sidekick", "role":"PISTOL", "damage":34.0, "rpm":320.0, "mag_size":15, "ammo":15, "reserve":75, "auto":false, "reload":1.2, "range":45.0, "spread":0.012}
+]
+var mode := "TDM"
+var mode_cycle := ["TDM", "FFA", "SURVIVAL"]
+var yaw := 0.0
+var pitch := 0.0
+var fire_cooldown := 0.0
 var reloading := false
-var weapon_home := Vector3(0.34, -0.31, -0.78)
+var aiming := false
+var touch_fire := false
+var jump_requested := false
+var move_touch := -1
+var look_touch := -1
+var move_origin := Vector2.ZERO
+var move_vector := Vector2.ZERO
+var player_health := 100.0
+var player_score := 0
+var enemy_score := 0
+var match_target := 15
+var match_finished := false
+var wave := 1
+var grenades := 2
+var respawn_protection := 0.0
+var weapon_home := Vector3(0.34, -0.28, -0.62)
+var rng := RandomNumberGenerator.new()
+var shot_audio: AudioStreamPlayer
+var reload_audio: AudioStreamPlayer
+var boom_audio: AudioStreamPlayer
 
 func _ready() -> void:
-    _build_world()
-    _build_player()
-    _build_weapon()
-    _build_target()
-    _build_hud()
-    Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	rng.randomize()
+	_build_environment()
+	_build_arena()
+	_build_player()
+	_build_hud()
+	_build_audio()
+	_build_weapon()
+	_start_match("TDM")
+	if not DisplayServer.is_touchscreen_available():
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
-func _build_world() -> void:
-    var world_env := WorldEnvironment.new()
-    var env := Environment.new()
-    env.background_mode = Environment.BG_SKY
-    var sky := Sky.new()
-    var sky_mat := ProceduralSkyMaterial.new()
-    sky_mat.sky_top_color = Color(0.035, 0.07, 0.12)
-    sky_mat.sky_horizon_color = Color(0.72, 0.43, 0.27)
-    sky_mat.ground_bottom_color = Color(0.035, 0.045, 0.05)
-    sky_mat.ground_horizon_color = Color(0.18, 0.14, 0.12)
-    sky.sky_material = sky_mat
-    env.sky = sky
-    env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-    env.ambient_light_color = Color(0.48, 0.52, 0.6)
-    env.ambient_light_energy = 0.55
-    env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-    env.glow_enabled = true
-    env.glow_intensity = 0.35
-    world_env.environment = env
-    add_child(world_env)
-
-    var sun := DirectionalLight3D.new()
-    sun.rotation_degrees = Vector3(-38, -28, 0)
-    sun.light_energy = 1.25
-    sun.shadow_enabled = true
-    add_child(sun)
-
-    _make_box("Ground", Vector3(0, -0.55, -28), Vector3(100, 1, 100), Color(0.16, 0.18, 0.17), true)
-
-    # Rooftop firing position and layered city blocks.
-    _make_box("Rooftop", Vector3(0, -0.05, 0), Vector3(15, 0.5, 13), Color(0.22, 0.23, 0.23), true)
-    _make_box("Parapet", Vector3(0, 0.55, -6.2), Vector3(15, 1.2, 0.35), Color(0.31, 0.31, 0.29), true)
-    _make_box("Left parapet", Vector3(-7.3, 0.45, -1), Vector3(0.35, 1, 10), Color(0.27, 0.28, 0.27), true)
-    _make_box("Right parapet", Vector3(7.3, 0.45, -1), Vector3(0.35, 1, 10), Color(0.27, 0.28, 0.27), true)
-
-    var rng := RandomNumberGenerator.new()
-    rng.seed = 47
-    for i in range(24):
-        var x := rng.randf_range(-42, 42)
-        var z := rng.randf_range(-65, -17)
-        if abs(x) < 10 and z > -32:
-            x += 16 if x >= 0 else -16
-        var h := rng.randf_range(5, 22)
-        var w := rng.randf_range(5, 11)
-        var d := rng.randf_range(5, 12)
-        var tint := rng.randf_range(0.72, 1.15)
-        var col := Color(0.24 * tint, 0.27 * tint, 0.29 * tint)
-        _make_box("City block %02d" % i, Vector3(x, h * 0.5 - 0.5, z), Vector3(w, h, d), col, true)
-        # Sparse warm window strips add scale and depth without expensive geometry.
-        if i % 2 == 0:
-            _make_box("Window band", Vector3(x, h * 0.55, z - d * 0.505), Vector3(w * 0.72, 0.12, 0.08), Color(0.72, 0.43, 0.19), false)
-
-    # Atmospheric distant ridge.
-    _make_box("Distant skyline", Vector3(0, 5, -82), Vector3(120, 12, 2), Color(0.12, 0.15, 0.18), false)
-
-func _make_box(label: String, pos: Vector3, size: Vector3, color: Color, collision: bool) -> Node3D:
-    var root := StaticBody3D.new() if collision else Node3D.new()
-    root.name = label
-    root.position = pos
-    var mesh := MeshInstance3D.new()
-    var box := BoxMesh.new()
-    box.size = size
-    mesh.mesh = box
-    var mat := StandardMaterial3D.new()
-    mat.albedo_color = color
-    mat.roughness = 0.78
-    mesh.material_override = mat
-    root.add_child(mesh)
-    if collision:
-        var shape := CollisionShape3D.new()
-        var box_shape := BoxShape3D.new()
-        box_shape.size = size
-        shape.shape = box_shape
-        root.add_child(shape)
-    add_child(root)
-    return root
-
-func _build_player() -> void:
-    player = CharacterBody3D.new()
-    player.position = Vector3(0, 0.85, 3.5)
-    add_child(player)
-    var collision := CollisionShape3D.new()
-    var capsule := CapsuleShape3D.new()
-    capsule.radius = 0.35
-    capsule.height = 1.7
-    collision.shape = capsule
-    player.add_child(collision)
-
-    camera = Camera3D.new()
-    camera.position = Vector3(0, 0.25, 0)
-    camera.fov = base_fov
-    camera.current = true
-    player.add_child(camera)
-
-func _build_target() -> void:
-    target = Node3D.new()
-    target.name = "ReconContact"
-    target.position = Vector3(5.5, 0.0, -37.0)
-    add_child(target)
-
-    var torso := MeshInstance3D.new()
-    var capsule := CapsuleMesh.new()
-    capsule.radius = 0.38
-    capsule.height = 1.45
-    torso.mesh = capsule
-    torso.position.y = 0.95
-    var uniform := StandardMaterial3D.new()
-    uniform.albedo_color = Color(0.19, 0.24, 0.22)
-    uniform.roughness = 0.88
-    torso.material_override = uniform
-    target.add_child(torso)
-
-    var head := MeshInstance3D.new()
-    var sphere := SphereMesh.new()
-    sphere.radius = 0.22
-    sphere.height = 0.44
-    head.mesh = sphere
-    head.position.y = 1.82
-    var skin := StandardMaterial3D.new()
-    skin.albedo_color = Color(0.34, 0.27, 0.22)
-    head.material_override = skin
-    target.add_child(head)
-
-    var marker := MeshInstance3D.new()
-    var ring := TorusMesh.new()
-    ring.inner_radius = 0.42
-    ring.outer_radius = 0.48
-    marker.mesh = ring
-    marker.position.y = 2.35
-    var glow_mat := StandardMaterial3D.new()
-    glow_mat.albedo_color = Color(0.85, 0.38, 0.16)
-    glow_mat.emission_enabled = true
-    glow_mat.emission = Color(0.65, 0.12, 0.035)
-    marker.material_override = glow_mat
-    target.add_child(marker)
-
-func _build_hud() -> void:
-    hud = CanvasLayer.new()
-    add_child(hud)
-
-    var panel := ColorRect.new()
-    panel.position = Vector2(18, 18)
-    panel.size = Vector2(360, 104)
-    panel.color = Color(0.025, 0.035, 0.045, 0.78)
-    hud.add_child(panel)
-
-    mission_label = Label.new()
-    mission_label.position = Vector2(34, 27)
-    mission_label.text = "ECHOES  /  OPERATION: DUSKLINE"
-    mission_label.add_theme_font_size_override("font_size", 18)
-    mission_label.add_theme_color_override("font_color", Color(0.9, 0.78, 0.58))
-    hud.add_child(mission_label)
-
-    status_label = Label.new()
-    status_label.position = Vector2(34, 58)
-    status_label.text = "OBJECTIVE: Identify the contact before engaging"
-    status_label.add_theme_font_size_override("font_size", 14)
-    status_label.add_theme_color_override("font_color", Color(0.77, 0.82, 0.83))
-    hud.add_child(status_label)
-
-    aim_label = Label.new()
-    aim_label.anchor_left = 0.5
-    aim_label.anchor_top = 0.5
-    aim_label.position = Vector2(-110, 28)
-    aim_label.size = Vector2(220, 30)
-    aim_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    aim_label.text = "+"
-    aim_label.add_theme_font_size_override("font_size", 30)
-    aim_label.add_theme_color_override("font_color", Color(0.9, 0.85, 0.7, 0.85))
-    hud.add_child(aim_label)
-
-    var fire := _make_button("FIRE", Vector2(-150, -112), Vector2(118, 76), Color(0.45, 0.12, 0.08, 0.92))
-    fire.anchor_left = 1.0
-    fire.anchor_top = 1.0
-    fire.anchor_right = 1.0
-    fire.anchor_bottom = 1.0
-    fire.pressed.connect(_fire)
-    fire_button = fire
-
-    var reload_btn := _make_button("CYCLE BOLT", Vector2(-292, -164), Vector2(126, 48), Color(0.18, 0.16, 0.11, 0.94))
-    reload_btn.anchor_left = 1.0
-    reload_btn.anchor_top = 1.0
-    reload_btn.anchor_right = 1.0
-    reload_btn.anchor_bottom = 1.0
-    reload_btn.pressed.connect(_reload_weapon)
-    reload_button = reload_btn
-
-    var optics := _make_button("OPTICS  x4", Vector2(-292, -98), Vector2(126, 58), Color(0.08, 0.16, 0.19, 0.92))
-    optics.anchor_left = 1.0
-    optics.anchor_top = 1.0
-    optics.anchor_right = 1.0
-    optics.anchor_bottom = 1.0
-    optics.pressed.connect(_toggle_zoom)
-    optics_button = optics
-
-    var info := Label.new()
-    info.anchor_left = 0.0
-    info.anchor_top = 1.0
-    info.position = Vector2(22, -72)
-    info.text = "DRAG TO AIM  •  WASD / LEFT STICK TO REPOSITION"
-    info.add_theme_font_size_override("font_size", 13)
-    info.add_theme_color_override("font_color", Color(0.72, 0.77, 0.78, 0.9))
-    hud.add_child(info)
-
-    var decision := _make_button("OBSERVE", Vector2(20, 138), Vector2(130, 48), Color(0.08, 0.18, 0.16, 0.92))
-    decision.pressed.connect(_observe_target)
-
-func _make_button(text_value: String, pos: Vector2, size_value: Vector2, color: Color) -> Button:
-    var b := Button.new()
-    b.text = text_value
-    b.position = pos
-    b.size = size_value
-    b.add_theme_font_size_override("font_size", 16)
-    b.add_theme_color_override("font_color", Color(0.95, 0.94, 0.88))
-    var style := StyleBoxFlat.new()
-    style.bg_color = color
-    style.corner_radius_top_left = 8
-    style.corner_radius_top_right = 8
-    style.corner_radius_bottom_left = 8
-    style.corner_radius_bottom_right = 8
-    style.border_width_left = 1
-    style.border_width_right = 1
-    style.border_width_top = 1
-    style.border_width_bottom = 1
-    style.border_color = Color(0.75, 0.65, 0.48, 0.5)
-    b.add_theme_stylebox_override("normal", style)
-    b.add_theme_stylebox_override("hover", style)
-    b.add_theme_stylebox_override("pressed", style)
-    hud.add_child(b)
-    return b
-
-func _unhandled_input(event: InputEvent) -> void:
-    if event is InputEventScreenTouch:
-        if event.pressed:
-            dragging = true
-            last_pointer = event.position
-        else:
-            dragging = false
-    elif event is InputEventScreenDrag:
-        if dragging:
-            _aim_by(event.relative)
-    elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-        if event.pressed:
-            dragging = true
-            last_pointer = event.position
-        else:
-            dragging = false
-    elif event is InputEventMouseMotion and dragging:
-        _aim_by(event.relative)
-    elif event is InputEventKey and event.pressed:
-        if event.keycode == KEY_ESCAPE:
-            get_tree().quit()
-        elif event.keycode == KEY_R:
-            _reload_weapon()
-
-func _aim_by(delta: Vector2) -> void:
-    yaw -= delta.x * 0.0025
-    pitch -= delta.y * 0.0022
-    pitch = clamp(pitch, -0.72, 0.42)
-    player.rotation.y = yaw
-    camera.rotation.x = pitch
+func _process(delta: float) -> void:
+	fire_cooldown = maxf(0.0, fire_cooldown - delta)
+	respawn_protection = maxf(0.0, respawn_protection - delta)
+	if touch_fire and weapons[weapon_index]["auto"] and fire_cooldown <= 0.0:
+		_fire_weapon()
+	_update_hud()
 
 func _physics_process(delta: float) -> void:
-    shot_cooldown = maxf(0.0, shot_cooldown - delta)
-    target_phase += delta
-    if not objective_complete:
-        target.position.x = 5.5 + sin(target_phase * 0.24) * 1.2
+	if not is_instance_valid(player) or match_finished:
+		return
+	var input_vector := Vector2.ZERO
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+		input_vector.x -= 1.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+		input_vector.x += 1.0
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+		input_vector.y -= 1.0
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+		input_vector.y += 1.0
+	if move_touch >= 0:
+		input_vector = move_vector
+	input_vector = input_vector.limit_length(1.0)
+	var direction := player.global_transform.basis * Vector3(input_vector.x, 0.0, input_vector.y)
+	direction.y = 0.0
+	direction = direction.normalized()
+	var speed := 7.0 if Input.is_key_pressed(KEY_SHIFT) else 4.5
+	if aiming:
+		speed *= 0.72
+	player.velocity.x = direction.x * speed
+	player.velocity.z = direction.z * speed
+	if not player.is_on_floor():
+		player.velocity.y -= 22.0 * delta
+	else:
+		player.velocity.y = -0.4
+	if (Input.is_key_pressed(KEY_SPACE) or jump_requested) and player.is_on_floor():
+		player.velocity.y = 6.4
+	jump_requested = false
+	player.rotation.y = yaw
+	camera.rotation.x = pitch
+	player.move_and_slide()
 
-    var move := Vector3.ZERO
-    if Input.is_key_pressed(KEY_W): move.z -= 1
-    if Input.is_key_pressed(KEY_S): move.z += 1
-    if Input.is_key_pressed(KEY_A): move.x -= 1
-    if Input.is_key_pressed(KEY_D): move.x += 1
-    move = move.normalized()
-    var direction := (player.transform.basis * move).normalized()
-    player.velocity.x = lerpf(player.velocity.x, direction.x * 2.0, delta * 5.0)
-    player.velocity.z = lerpf(player.velocity.z, direction.z * 2.0, delta * 5.0)
-    player.velocity.y = 0
-    player.move_and_slide()
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_apply_look(event.relative)
+	elif event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+				Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			_fire_weapon()
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			_set_aim(event.pressed)
+	elif event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_R: _reload_weapon()
+			KEY_Q: _switch_weapon()
+			KEY_G: _throw_grenade()
+			KEY_ESCAPE: Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			KEY_1: _select_weapon(0)
+			KEY_2: _select_weapon(1)
+			KEY_3: _select_weapon(2)
+			KEY_4: _select_weapon(3)
+			KEY_5: _select_weapon(4)
+			KEY_6: _select_weapon(5)
+	elif event is InputEventScreenTouch:
+		if event.pressed:
+			if event.position.x < get_viewport().get_visible_rect().size.x * 0.43 and move_touch == -1:
+				move_touch = event.index
+				move_origin = event.position
+				move_vector = Vector2.ZERO
+			elif look_touch == -1:
+				look_touch = event.index
+		else:
+			if event.index == move_touch:
+				move_touch = -1
+				move_vector = Vector2.ZERO
+			if event.index == look_touch:
+				look_touch = -1
+	elif event is InputEventScreenDrag:
+		if event.index == move_touch:
+			move_vector = ((event.position - move_origin) / 72.0).limit_length(1.0)
+		elif event.index == look_touch:
+			_apply_look(event.relative)
 
-func _toggle_zoom() -> void:
-    zoomed = not zoomed
-    camera.fov = 24.0 if zoomed else base_fov
-    optics_button.text = "OPTICS  x8" if zoomed else "OPTICS  x4"
+func _apply_look(delta: Vector2) -> void:
+	yaw -= delta.x * 0.0032
+	pitch = clampf(pitch - delta.y * 0.0032, -1.22, 1.22)
 
-func _observe_target() -> void:
-    if objective_complete:
-        return
-    var distance := camera.global_position.distance_to(target.global_position + Vector3.UP)
-    status_label.text = "CONTACT: movement pattern logged  /  range %.0fm" % distance
+func _build_environment() -> void:
+	var world := WorldEnvironment.new()
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sky_material := ProceduralSkyMaterial.new()
+	sky_material.sky_top_color = Color(0.10, 0.18, 0.25)
+	sky_material.sky_horizon_color = Color(0.56, 0.52, 0.43)
+	sky_material.ground_bottom_color = Color(0.07, 0.08, 0.08)
+	sky_material.ground_horizon_color = Color(0.32, 0.30, 0.25)
+	sky.sky_material = sky_material
+	environment.sky = sky
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color(0.52, 0.58, 0.64)
+	environment.ambient_light_energy = 0.65
+	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	environment.glow_enabled = true
+	world.environment = environment
+	add_child(world)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-48.0, -28.0, 0.0)
+	sun.light_energy = 1.25
+	sun.shadow_enabled = true
+	add_child(sun)
 
-func _fire() -> void:
-    if shot_cooldown > 0.0 or objective_complete or reloading:
-        return
-    if ammo <= 0:
-        status_label.text = "MAGAZINE EMPTY  /  Cycle the bolt and reload"
-        return
-    ammo -= 1
-    _weapon_recoil()
-    shot_cooldown = 0.65
-    var from := camera.global_position
-    var to := from + (-camera.global_transform.basis.z) * 120.0
-    var query := PhysicsRayQueryParameters3D.create(from, to)
-    query.collide_with_areas = true
-    var hit := get_world_3d().direct_space_state.intersect_ray(query)
+func _mat(color: Color, metal: float = 0.0, rough: float = 0.8) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.metallic = metal
+	material.roughness = rough
+	return material
 
-    # Aim tolerance around the moving contact creates a readable mobile prototype.
-    var target_center := target.global_position + Vector3.UP * 1.0
-    var aim_dir := (target_center - from).normalized()
-    var view_dir := (-camera.global_transform.basis.z).normalized()
-    var alignment := aim_dir.dot(view_dir)
-    if alignment > 0.997:
-        objective_complete = true
-        status_label.text = "OBJECTIVE COMPLETE  /  CONTACT NEUTRALIZED"
-        mission_label.text = "ECHOES  /  DUSKLINE COMPLETE"
-        target.visible = false
-        aim_label.text = "✓"
-        aim_label.add_theme_color_override("font_color", Color(0.5, 0.9, 0.65))
-    else:
-        status_label.text = "SHOT MISSED  /  Reassess, observe, and adjust"
-        aim_label.text = "·"
-        await get_tree().create_timer(0.22).timeout
-        aim_label.text = "+"
+func _box(label: String, pos: Vector3, size: Vector3, color: Color, solid: bool = true) -> Node3D:
+	var root: Node3D = StaticBody3D.new() if solid else Node3D.new()
+	root.name = label
+	root.position = pos
+	add_child(root)
+	var mesh := MeshInstance3D.new()
+	var shape_mesh := BoxMesh.new()
+	shape_mesh.size = size
+	mesh.mesh = shape_mesh
+	mesh.material_override = _mat(color)
+	root.add_child(mesh)
+	if solid:
+		var collision := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = size
+		collision.shape = shape
+		root.add_child(collision)
+	return root
 
+func _cylinder(label: String, pos: Vector3, radius: float, height: float, color: Color) -> Node3D:
+	var root := StaticBody3D.new()
+	root.name = label
+	root.position = pos
+	add_child(root)
+	var mesh := MeshInstance3D.new()
+	var cylinder := CylinderMesh.new()
+	cylinder.top_radius = radius
+	cylinder.bottom_radius = radius
+	cylinder.height = height
+	mesh.mesh = cylinder
+	mesh.material_override = _mat(color, 0.25, 0.55)
+	root.add_child(mesh)
+	var collision := CollisionShape3D.new()
+	var shape := CylinderShape3D.new()
+	shape.radius = radius
+	shape.height = height
+	collision.shape = shape
+	root.add_child(collision)
+	return root
+
+func _build_arena() -> void:
+	_box("Asphalt", Vector3(0, -0.55, 0), Vector3(92, 1, 92), Color(0.16, 0.18, 0.18))
+	for x in [-46.0, 46.0]:
+		_box("Perimeter wall", Vector3(x, 2.2, 0), Vector3(1.2, 4.4, 92), Color(0.27, 0.30, 0.30))
+	for z in [-46.0, 46.0]:
+		_box("Perimeter wall", Vector3(0, 2.2, z), Vector3(92, 4.4, 1.2), Color(0.27, 0.30, 0.30))
+	_box("West service block", Vector3(-29, 4.5, -24), Vector3(18, 9, 15), Color(0.34, 0.36, 0.34))
+	_box("East service block", Vector3(29, 4.5, 24), Vector3(18, 9, 15), Color(0.34, 0.36, 0.34))
+	_box("East warehouse", Vector3(29, 4.5, -24), Vector3(18, 9, 15), Color(0.30, 0.33, 0.34))
+	_box("West warehouse", Vector3(-29, 4.5, 24), Vector3(18, 9, 15), Color(0.30, 0.33, 0.34))
+	for z in [-30.0, -18.0, 18.0, 30.0]:
+		_box("Facade window", Vector3(-19.8, 4.4, z), Vector3(0.12, 1.5, 3.2), Color(0.07, 0.12, 0.15), false)
+		_box("Facade window", Vector3(19.8, 4.4, z), Vector3(0.12, 1.5, 3.2), Color(0.07, 0.12, 0.15), false)
+	_box("Blue shipping container", Vector3(-12, 1.45, -3), Vector3(10, 2.9, 3.2), Color(0.12, 0.25, 0.34))
+	_box("Rust shipping container", Vector3(14, 1.45, 5), Vector3(9, 2.9, 3.2), Color(0.40, 0.22, 0.14))
+	_box("Concrete cover A", Vector3(-3, 0.7, 10), Vector3(8, 1.4, 1.2), Color(0.39, 0.40, 0.37))
+	_box("Concrete cover B", Vector3(8, 0.7, -10), Vector3(8, 1.4, 1.2), Color(0.39, 0.40, 0.37))
+	_box("Concrete cover C", Vector3(-19, 0.7, 5), Vector3(6, 1.4, 1.2), Color(0.36, 0.38, 0.37))
+	_box("Concrete cover D", Vector3(20, 0.7, -5), Vector3(6, 1.4, 1.2), Color(0.36, 0.38, 0.37))
+	for i in range(10):
+		var x := float((i % 5) * 11 - 22)
+		var z := float(14 + int(i / 5) * 7)
+		_box("Supply crate", Vector3(x, 0.7, z), Vector3(1.5, 1.4, 1.5), Color(0.35, 0.28, 0.18))
+	for pos in [Vector3(-8, 0.9, -17), Vector3(8, 0.9, 18), Vector3(25, 0.9, 2), Vector3(-25, 0.9, 2)]:
+		_cylinder("Fuel drum", pos, 0.55, 1.8, Color(0.32, 0.25, 0.14))
+	for x in [-38.0, 38.0]:
+		_cylinder("Light pole", Vector3(x, 4.2, 0), 0.12, 8.4, Color(0.12, 0.14, 0.15))
+		_box("Lamp housing", Vector3(x, 8.4, 0), Vector3(1.1, 0.25, 0.7), Color(0.8, 0.72, 0.48), false)
+	_box("Raised loading dock", Vector3(0, 0.45, -37), Vector3(24, 0.9, 5), Color(0.34, 0.36, 0.34))
+	_box("Ramp", Vector3(0, 0.2, -33.2), Vector3(10, 0.4, 2.8), Color(0.28, 0.30, 0.29))
+
+func _build_player() -> void:
+	player = CharacterBody3D.new()
+	player.name = "Player"
+	var collision := CollisionShape3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.36
+	capsule.height = 1.8
+	collision.shape = capsule
+	collision.position.y = 0.9
+	player.add_child(collision)
+	player.position = Vector3(0, 0, 31)
+	add_child(player)
+	camera = Camera3D.new()
+	camera.position = Vector3(0, 1.58, 0)
+	camera.fov = 76.0
+	camera.current = true
+	player.add_child(camera)
+
+func _piece(parent: Node3D, size: Vector3, pos: Vector3, color: Color, metal: float = 0.15) -> MeshInstance3D:
+	var mesh := MeshInstance3D.new()
+	var shape := BoxMesh.new()
+	shape.size = size
+	mesh.mesh = shape
+	mesh.position = pos
+	mesh.material_override = _mat(color, metal, 0.45)
+	parent.add_child(mesh)
+	return mesh
 
 func _build_weapon() -> void:
-    # First-person rifle silhouette, built from lightweight meshes for mobile.
-    weapon_root = Node3D.new()
-    weapon_root.name = "FirstPersonRifle"
-    weapon_root.position = weapon_home
-    camera.add_child(weapon_root)
+	if is_instance_valid(weapon_root):
+		weapon_root.queue_free()
+	weapon_root = Node3D.new()
+	weapon_root.position = weapon_home
+	camera.add_child(weapon_root)
+	var data: Dictionary = weapons[weapon_index]
+	var base := Color(0.12, 0.14, 0.14)
+	var accent := Color(0.30, 0.34, 0.31)
+	var barrel_length := 0.55
+	if data["role"] == "SNIPER":
+		barrel_length = 0.95
+	elif data["role"] == "SHOTGUN":
+		barrel_length = 0.42
+	elif data["role"] == "PISTOL":
+		barrel_length = 0.25
+	_piece(weapon_root, Vector3(0.18, 0.17, 0.55), Vector3(0, 0, 0), base)
+	_piece(weapon_root, Vector3(0.14, 0.11, 0.34), Vector3(0, -0.02, -0.38), accent)
+	_piece(weapon_root, Vector3(0.13, 0.24, 0.15), Vector3(0, -0.18, 0.03), base)
+	_piece(weapon_root, Vector3(0.14, 0.24, 0.17), Vector3(0, -0.19, -0.18), accent)
+	var barrel := MeshInstance3D.new()
+	var cylinder := CylinderMesh.new()
+	cylinder.top_radius = 0.035
+	cylinder.bottom_radius = 0.045
+	cylinder.height = barrel_length
+	barrel.mesh = cylinder
+	barrel.rotation.x = PI / 2.0
+	barrel.position = Vector3(0, 0.02, -0.48 - barrel_length * 0.42)
+	barrel.material_override = _mat(Color(0.07, 0.08, 0.08), 0.65, 0.3)
+	weapon_root.add_child(barrel)
+	if data["role"] == "SNIPER":
+		_piece(weapon_root, Vector3(0.12, 0.18, 0.42), Vector3(0, 0.15, -0.03), Color(0.07, 0.08, 0.08))
+		_piece(weapon_root, Vector3(0.1, 0.24, 0.18), Vector3(0, 0.29, -0.03), accent)
+	if data["role"] == "SHOTGUN":
+		_piece(weapon_root, Vector3(0.08, 0.08, 0.42), Vector3(0.07, 0.08, -0.47), Color(0.08, 0.08, 0.07))
+	if data["role"] == "SMG" or data["role"] == "ASSAULT":
+		_piece(weapon_root, Vector3(0.22, 0.08, 0.28), Vector3(0, 0.14, -0.05), accent)
+	magazine_visual = _piece(weapon_root, Vector3(0.12, 0.25, 0.14), Vector3(0, -0.30, -0.15), Color(0.08, 0.09, 0.09))
+	_piece(weapon_root, Vector3(0.11, 0.12, 0.18), Vector3(0, -0.12, 0.23), Color(0.16, 0.17, 0.15))
 
-    var dark := Color(0.075, 0.085, 0.09)
-    var metal := Color(0.19, 0.21, 0.22)
-    var polymer := Color(0.12, 0.13, 0.12)
-    var accent := Color(0.34, 0.27, 0.18)
+func _build_hud() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	hud = Control.new()
+	hud.anchor_right = 1.0
+	hud.anchor_bottom = 1.0
+	layer.add_child(hud)
+	health_label = _label("HEALTH 100", Vector2(24, 20), 24, Color(0.85, 0.94, 0.88))
+	ammo_label = _label("30 / 120", Vector2(0, 0), 26, Color(1.0, 0.86, 0.55))
+	ammo_label.anchor_left = 1.0
+	ammo_label.anchor_right = 1.0
+	ammo_label.offset_left = -220
+	ammo_label.offset_right = -24
+	ammo_label.offset_top = -76
+	ammo_label.offset_bottom = -42
+	ammo_label.anchor_top = 1.0
+	ammo_label.anchor_bottom = 1.0
+	score_label = _label("BLUE 0  |  RED 0", Vector2(24, 54), 19, Color(0.82, 0.88, 0.93))
+	status_label = _label("SECURE THE COMPOUND", Vector2(0, 18), 20, Color(0.9, 0.85, 0.65))
+	status_label.anchor_left = 0.5
+	status_label.anchor_right = 0.5
+	status_label.offset_left = -220
+	status_label.offset_right = 220
+	weapon_label = _label("M4A1  |  ASSAULT", Vector2(24, 92), 18, Color(0.75, 0.82, 0.84))
+	var cross_h := ColorRect.new()
+	cross_h.color = Color(0.85, 0.94, 0.91, 0.9)
+	cross_h.anchor_left = 0.5
+	cross_h.anchor_right = 0.5
+	cross_h.anchor_top = 0.5
+	cross_h.anchor_bottom = 0.5
+	cross_h.offset_left = -9
+	cross_h.offset_right = 9
+	cross_h.offset_top = -1
+	cross_h.offset_bottom = 1
+	hud.add_child(cross_h)
+	var cross_v := ColorRect.new()
+	cross_v.color = cross_h.color
+	cross_v.anchor_left = 0.5
+	cross_v.anchor_right = 0.5
+	cross_v.anchor_top = 0.5
+	cross_v.anchor_bottom = 0.5
+	cross_v.offset_left = -1
+	cross_v.offset_right = 1
+	cross_v.offset_top = -9
+	cross_v.offset_bottom = 9
+	hud.add_child(cross_v)
+	mode_button = _button("MODE: TDM", 24, 24, Vector2(142, 48), _cycle_mode)
+	mode_button.anchor_top = 0.0
+	mode_button.anchor_bottom = 0.0
+	mode_button.offset_top = 20
+	mode_button.offset_bottom = 68
+	var restart_button := _button("RESTART", 180, 24, Vector2(112, 48), _restart_match)
+	restart_button.anchor_top = 0.0
+	restart_button.anchor_bottom = 0.0
+	restart_button.offset_top = 20
+	restart_button.offset_bottom = 68
+	var fire_button := _button("FIRE", 24, 24, Vector2(124, 124), _fire_weapon)
+	fire_button.button_down.connect(_fire_down)
+	fire_button.button_up.connect(_fire_up)
+	_button("AIM", 164, 34, Vector2(94, 62), func(): _set_aim(not aiming))
+	_button("RELOAD", 164, 108, Vector2(94, 62), _reload_weapon)
+	_button("SWAP", 164, 182, Vector2(94, 62), _switch_weapon)
+	_button("GRENADE", 24, 164, Vector2(124, 62), _throw_grenade)
+	_button("JUMP", 24, 238, Vector2(124, 62), func(): jump_requested = true)
+	_label("WASD MOVE  |  MOUSE LOOK  |  SHIFT SPRINT  |  R RELOAD  |  Q SWAP", Vector2(24, 0), 13, Color(0.72, 0.77, 0.78)).anchor_top = 1.0
+	var hint := hud.get_child(hud.get_child_count() - 1) as Label
+	hint.anchor_bottom = 1.0
+	hint.offset_top = -32
+	hint.offset_bottom = -8
 
-    _weapon_box(weapon_root, "Stock", Vector3(0, -0.015, 0.30), Vector3(0.13, 0.17, 0.48), polymer)
-    _weapon_box(weapon_root, "Receiver", Vector3(0, 0.015, -0.02), Vector3(0.16, 0.13, 0.38), metal)
-    _weapon_box(weapon_root, "Fore-end", Vector3(0, -0.015, -0.36), Vector3(0.13, 0.13, 0.42), polymer)
-    _weapon_cylinder(weapon_root, "Barrel", Vector3(0, 0.025, -0.69), 0.027, 0.68, dark)
-    _weapon_cylinder(weapon_root, "Suppressor", Vector3(0, 0.025, -1.08), 0.043, 0.22, metal)
-    _weapon_box(weapon_root, "Scope tube", Vector3(0, 0.13, -0.12), Vector3(0.095, 0.095, 0.39), dark)
-    _weapon_cylinder(weapon_root, "Scope front ring", Vector3(0, 0.13, -0.34), 0.073, 0.055, metal)
-    _weapon_cylinder(weapon_root, "Scope rear ring", Vector3(0, 0.13, 0.09), 0.064, 0.05, metal)
-    _weapon_box(weapon_root, "Scope glass", Vector3(0, 0.13, -0.372), Vector3(0.07, 0.07, 0.008), Color(0.12, 0.25, 0.29))
+func _label(text_value: String, pos: Vector2, font_size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text_value
+	label.position = pos
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	label.add_theme_constant_override("shadow_offset_x", 1)
+	label.add_theme_constant_override("shadow_offset_y", 1)
+	hud.add_child(label)
+	return label
 
-    # Bolt carrier moves rearward; handle pivots up, then down to lock.
-    bolt_carrier = Node3D.new()
-    bolt_carrier.name = "BoltCarrier"
-    bolt_carrier.position = Vector3(0.105, 0.105, 0.045)
-    weapon_root.add_child(bolt_carrier)
-    _weapon_cylinder(bolt_carrier, "Bolt body", Vector3(0, 0, 0), 0.026, 0.19, metal)
-    bolt_handle = Node3D.new()
-    bolt_handle.name = "BoltHandlePivot"
-    bolt_carrier.add_child(bolt_handle)
-    _weapon_cylinder(bolt_handle, "Bolt stem", Vector3(0.055, 0, 0), 0.012, 0.11, accent, Vector3(0, 0, 90))
-    _weapon_sphere(bolt_handle, "Bolt knob", Vector3(0.115, 0, 0), 0.028, metal)
+func _button(text_value: String, right_margin: float, bottom_margin: float, size: Vector2, callback: Callable) -> Button:
+	var button := Button.new()
+	button.text = text_value
+	button.custom_minimum_size = size
+	button.anchor_left = 1.0
+	button.anchor_right = 1.0
+	button.anchor_top = 1.0
+	button.anchor_bottom = 1.0
+	button.offset_left = -right_margin - size.x
+	button.offset_right = -right_margin
+	button.offset_top = -bottom_margin - size.y
+	button.offset_bottom = -bottom_margin
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 17)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.035, 0.06, 0.075, 0.84)
+	style.border_color = Color(0.28, 0.68, 0.72, 0.9)
+	style.set_border_width_all(2)
+	style.corner_radius_top_left = 12
+	style.corner_radius_top_right = 12
+	style.corner_radius_bottom_left = 12
+	style.corner_radius_bottom_right = 12
+	button.add_theme_stylebox_override("normal", style)
+	button.add_theme_color_override("font_color", Color(0.9, 0.95, 0.93))
+	button.pressed.connect(callback)
+	hud.add_child(button)
+	return button
 
-    _weapon_box(weapon_root, "Trigger guard", Vector3(0, -0.12, 0.13), Vector3(0.10, 0.018, 0.13), accent)
-    _weapon_box(weapon_root, "Magazine", Vector3(0, -0.14, -0.015), Vector3(0.105, 0.17, 0.12), dark)
+func _build_audio() -> void:
+	shot_audio = AudioStreamPlayer.new()
+	shot_audio.stream = _wave(4800, 95.0, 0.0011, 0.75)
+	shot_audio.volume_db = -6.0
+	add_child(shot_audio)
+	reload_audio = AudioStreamPlayer.new()
+	reload_audio.stream = _wave(2600, 520.0, 0.002, 0.12)
+	reload_audio.volume_db = -12.0
+	add_child(reload_audio)
+	boom_audio = AudioStreamPlayer.new()
+	boom_audio.stream = _wave(12000, 55.0, 0.00055, 0.85)
+	boom_audio.volume_db = -4.0
+	add_child(boom_audio)
 
-func _weapon_material(color: Color, roughness_value: float = 0.42) -> StandardMaterial3D:
-    var mat := StandardMaterial3D.new()
-    mat.albedo_color = color
-    mat.metallic = 0.55 if roughness_value < 0.5 else 0.12
-    mat.roughness = roughness_value
-    return mat
+func _wave(count: int, frequency: float, decay: float, noise: float) -> AudioStreamWAV:
+	var bytes := PackedByteArray()
+	bytes.resize(count * 2)
+	for i in range(count):
+		var envelope := exp(-float(i) * decay)
+		var tone := sin(TAU * frequency * float(i) / 22050.0) * 0.65
+		var sample := clampf((tone + rng.randf_range(-1.0, 1.0) * noise) * envelope, -1.0, 1.0)
+		bytes.encode_s16(i * 2, int(sample * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = 22050
+	stream.stereo = false
+	stream.data = bytes
+	return stream
 
-func _weapon_box(parent: Node3D, part_name: String, pos: Vector3, dimensions: Vector3, color: Color) -> MeshInstance3D:
-    var node := MeshInstance3D.new()
-    node.name = part_name
-    var mesh := BoxMesh.new()
-    mesh.size = dimensions
-    node.mesh = mesh
-    node.position = pos
-    node.material_override = _weapon_material(color)
-    parent.add_child(node)
-    return node
+func _current_weapon() -> Dictionary:
+	return weapons[weapon_index]
 
-func _weapon_cylinder(parent: Node3D, part_name: String, pos: Vector3, radius: float, height: float, color: Color, rot_deg: Vector3 = Vector3.ZERO) -> MeshInstance3D:
-    var node := MeshInstance3D.new()
-    node.name = part_name
-    var mesh := CylinderMesh.new()
-    mesh.top_radius = radius
-    mesh.bottom_radius = radius
-    mesh.height = height
-    mesh.radial_segments = 12
-    node.mesh = mesh
-    node.position = pos
-    node.rotation_degrees = rot_deg
-    node.material_override = _weapon_material(color)
-    parent.add_child(node)
-    return node
+func _fire_weapon() -> void:
+	if match_finished or reloading or fire_cooldown > 0.0:
+		return
+	var data: Dictionary = _current_weapon()
+	if int(data["ammo"]) <= 0:
+		_reload_weapon()
+		return
+	data["ammo"] = int(data["ammo"]) - 1
+	weapons[weapon_index] = data
+	fire_cooldown = 60.0 / float(data["rpm"])
+	if is_instance_valid(shot_audio):
+		shot_audio.play()
+	_play_recoil()
+	_muzzle_flash()
+	var pellets := 7 if data["role"] == "SHOTGUN" else 1
+	for i in range(pellets):
+		var spread := float(data["spread"])
+		var offset := Vector2(rng.randf_range(-spread, spread), rng.randf_range(-spread, spread))
+		var direction := (camera.global_transform.basis * Vector3(offset.x, offset.y, -1.0)).normalized()
+		var origin := camera.global_position
+		var end := origin + direction * float(data["range"])
+		var query := PhysicsRayQueryParameters3D.create(origin, end)
+		query.exclude = [player.get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(query)
+		if not hit.is_empty():
+			end = hit.position
+			var target = hit.collider
+			if target != null and target.has_method("take_damage") and int(target.get("team_id")) != PLAYER_TEAM:
+				var damage := float(data["damage"])
+				if hit.position.y > target.global_position.y + 1.35:
+					damage *= 1.7
+				target.call("take_damage", damage, player)
+				_hit_feedback()
+		_tracer(origin, end)
 
-func _weapon_sphere(parent: Node3D, part_name: String, pos: Vector3, radius: float, color: Color) -> MeshInstance3D:
-    var node := MeshInstance3D.new()
-    node.name = part_name
-    var mesh := SphereMesh.new()
-    mesh.radius = radius
-    mesh.height = radius * 2.0
-    mesh.radial_segments = 12
-    mesh.rings = 8
-    node.mesh = mesh
-    node.position = pos
-    node.material_override = _weapon_material(color)
-    parent.add_child(node)
-    return node
+func _tracer(start: Vector3, finish: Vector3) -> void:
+	var immediate := ImmediateMesh.new()
+	var material := _mat(Color(1.0, 0.72, 0.34), 0.0, 0.2)
+	immediate.surface_begin(Mesh.PRIMITIVE_LINES, material)
+	immediate.surface_add_vertex(start)
+	immediate.surface_add_vertex(finish)
+	immediate.surface_end()
+	var instance := MeshInstance3D.new()
+	instance.mesh = immediate
+	add_child(instance)
+	get_tree().create_timer(0.07).timeout.connect(instance.queue_free)
 
-func _weapon_recoil() -> void:
-    var tw := create_tween()
-    tw.tween_property(weapon_root, "position:z", weapon_home.z + 0.075, 0.055).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-    tw.parallel().tween_property(weapon_root, "rotation:x", -0.045, 0.055)
-    tw.tween_property(weapon_root, "position:z", weapon_home.z, 0.24).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-    tw.parallel().tween_property(weapon_root, "rotation:x", 0.0, 0.24)
+func _play_recoil() -> void:
+	if not is_instance_valid(weapon_root):
+		return
+	weapon_root.position = weapon_home + Vector3(0, 0, 0.11)
+	var tween := create_tween()
+	tween.tween_property(weapon_root, "position", weapon_home, 0.12).set_trans(Tween.TRANS_SINE)
+
+func _muzzle_flash() -> void:
+	var light := OmniLight3D.new()
+	light.position = Vector3(0.28, -0.18, -1.0)
+	light.light_color = Color(1.0, 0.62, 0.28)
+	light.light_energy = 2.8
+	light.omni_range = 4.0
+	camera.add_child(light)
+	var tween := create_tween()
+	tween.tween_property(light, "light_energy", 0.0, 0.07)
+	tween.tween_callback(light.queue_free)
+
+func _hit_feedback() -> void:
+	status_label.text = "HIT"
+	status_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.38))
+	get_tree().create_timer(0.18).timeout.connect(func(): status_label.text = "SECURE THE COMPOUND")
 
 func _reload_weapon() -> void:
-    if reloading or objective_complete:
-        return
-    reloading = true
-    reload_button.disabled = true
-    fire_button.disabled = true
-    status_label.text = "MANUAL ACTION  /  Cycling bolt..."
-    var tw := create_tween()
-    tw.set_trans(Tween.TRANS_SINE)
-    # Lift the bolt handle to unlock.
-    tw.tween_property(bolt_handle, "rotation:z", -0.95, 0.22)
-    # Pull the bolt fully rearward with a short, deliberate pause.
-    tw.tween_property(bolt_carrier, "position:z", 0.235, 0.34).set_ease(Tween.EASE_OUT)
-    tw.tween_interval(0.18)
-    # Push forward and rotate down to lock.
-    tw.tween_property(bolt_carrier, "position:z", 0.045, 0.30).set_ease(Tween.EASE_IN_OUT)
-    tw.tween_property(bolt_handle, "rotation:z", 0.0, 0.24).set_ease(Tween.EASE_IN_OUT)
-    tw.tween_callback(func():
-        ammo = 5
-        reloading = false
-        reload_button.disabled = false
-        fire_button.disabled = false
-        status_label.text = "CHAMBER READY  /  5 ROUND CAPACITY"
-    )
+	if reloading or match_finished:
+		return
+	var data: Dictionary = _current_weapon()
+	if int(data["ammo"]) >= int(data["mag_size"]) or int(data["reserve"]) <= 0:
+		return
+	reloading = true
+	if is_instance_valid(reload_audio):
+		reload_audio.play()
+	if is_instance_valid(magazine_visual):
+		var tween := create_tween()
+		tween.tween_property(magazine_visual, "position:y", -0.52, 0.22)
+		tween.tween_property(magazine_visual, "position:y", -0.30, 0.25).set_delay(0.2)
+	await get_tree().create_timer(float(data["reload"])).timeout
+	var updated: Dictionary = weapons[weapon_index]
+	var needed := int(updated["mag_size"]) - int(updated["ammo"])
+	var loaded := mini(needed, int(updated["reserve"]))
+	updated["ammo"] = int(updated["ammo"]) + loaded
+	updated["reserve"] = int(updated["reserve"]) - loaded
+	weapons[weapon_index] = updated
+	reloading = false
+
+func _switch_weapon() -> void:
+	_select_weapon((weapon_index + 1) % weapons.size())
+
+func _select_weapon(index: int) -> void:
+	weapon_index = clampi(index, 0, weapons.size() - 1)
+	reloading = false
+	_build_weapon()
+
+func _set_aim(value: bool) -> void:
+	aiming = value
+	if is_instance_valid(camera):
+		camera.fov = 48.0 if aiming else 76.0
+	if is_instance_valid(weapon_root):
+		var target := Vector3(0.12, -0.22, -0.48) if aiming else weapon_home
+		create_tween().tween_property(weapon_root, "position", target, 0.12)
+
+func _fire_down() -> void:
+	touch_fire = true
+	_fire_weapon()
+
+func _fire_up() -> void:
+	touch_fire = false
+
+func _throw_grenade() -> void:
+	if grenades <= 0 or match_finished:
+		return
+	grenades -= 1
+	var grenade := RigidBody3D.new()
+	grenade.position = camera.global_position + -camera.global_transform.basis.z * 0.8
+	var mesh := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.16
+	sphere.height = 0.32
+	mesh.mesh = sphere
+	mesh.material_override = _mat(Color(0.20, 0.28, 0.18), 0.35, 0.5)
+	grenade.add_child(mesh)
+	var collision := CollisionShape3D.new()
+	var shape := SphereShape3D.new()
+	shape.radius = 0.16
+	collision.shape = shape
+	grenade.add_child(collision)
+	add_child(grenade)
+	grenade.linear_velocity = -camera.global_transform.basis.z * 13.0 + Vector3.UP * 5.0
+	get_tree().create_timer(2.0).timeout.connect(func(): _explode_grenade(grenade))
+
+func _explode_grenade(grenade: RigidBody3D) -> void:
+	if not is_instance_valid(grenade):
+		return
+	var position := grenade.global_position
+	grenade.queue_free()
+	if is_instance_valid(boom_audio):
+		boom_audio.play()
+	for bot in bots.duplicate():
+		if is_instance_valid(bot) and bot.global_position.distance_to(position) < 8.0 and int(bot.get("team_id")) != PLAYER_TEAM:
+			bot.call("take_damage", 120.0, player)
+	var flash := OmniLight3D.new()
+	flash.global_position = position
+	flash.light_color = Color(1.0, 0.48, 0.18)
+	flash.light_energy = 4.0
+	flash.omni_range = 10.0
+	add_child(flash)
+	var tween := create_tween()
+	tween.tween_property(flash, "light_energy", 0.0, 0.3)
+	tween.tween_callback(flash.queue_free)
+
+func _start_match(selected_mode: String) -> void:
+	mode = selected_mode
+	match_finished = false
+	player_score = 0
+	enemy_score = 0
+	player_health = 100.0
+	grenades = 2
+	wave = 1
+	match_target = 15 if mode == "TDM" else 12
+	for bot in bots:
+		if is_instance_valid(bot):
+			bot.queue_free()
+	bots.clear()
+	player.global_position = Vector3(0, 0, 31)
+	player.velocity = Vector3.ZERO
+	if mode == "TDM":
+		_spawn_bot(0, Vector3(-5, 0, 27), "ALLY 01")
+		_spawn_bot(0, Vector3(5, 0, 27), "ALLY 02")
+		_spawn_bot(1, Vector3(-35, 0, -8), "RAIDER 01")
+		_spawn_bot(1, Vector3(-22, 0, -10), "RAIDER 02")
+		_spawn_bot(1, Vector3(0, 0, -35), "RAIDER 03")
+		_spawn_bot(1, Vector3(22, 0, -10), "RAIDER 04")
+		_spawn_bot(1, Vector3(35, 0, -8), "RAIDER 05")
+	elif mode == "FFA":
+		var points := [Vector3(-36,0,-8), Vector3(-14,0,-36), Vector3(14,0,-36), Vector3(36,0,-8), Vector3(36,0,14), Vector3(-36,0,14)]
+		for i in range(points.size()):
+			_spawn_bot(i + 1, points[i], "OPERATOR %02d" % (i + 1))
+	else:
+		_spawn_survival_wave()
+	status_label.text = "MODE: %s  |  ELIMINATE HOSTILES" % mode
+	_update_hud()
+
+func _spawn_survival_wave() -> void:
+	var points := [Vector3(-36,0,-8), Vector3(-36,0,12), Vector3(36,0,-8), Vector3(36,0,12), Vector3(-14,0,-38), Vector3(14,0,-38), Vector3(-14,0,38), Vector3(14,0,38)]
+	for i in range(mini(3 + wave, points.size())):
+		_spawn_bot(1, points[i], "WAVE %02d" % wave)
+
+func _spawn_bot(team: int, position: Vector3, bot_name: String) -> void:
+	var bot := CharacterBody3D.new()
+	bot.set_script(BOT_SCRIPT)
+	bot.call("initialize", self, team, bot_name)
+	bot.position = position
+	add_child(bot)
+	bot.connect("eliminated", _on_bot_eliminated)
+	bots.append(bot)
+
+func find_target_for(bot: Node3D) -> Node3D:
+	var best: Node3D = null
+	var best_distance := INF
+	if player_health > 0.0 and int(bot.get("team_id")) != PLAYER_TEAM:
+		best = player
+		best_distance = bot.global_position.distance_to(player.global_position)
+	for other in bots:
+		if not is_instance_valid(other) or other == bot or not bool(other.get("alive")):
+			continue
+		if mode == "SURVIVAL" and int(other.get("team_id")) == 1:
+			continue
+		if int(other.get("team_id")) == int(bot.get("team_id")):
+			continue
+		var distance := bot.global_position.distance_to(other.global_position)
+		if distance < best_distance:
+			best = other
+			best_distance = distance
+	return best
+
+func has_line_of_sight(source: Node3D, target: Node3D) -> bool:
+	var start := source.global_position + Vector3.UP * 1.35
+	var finish := target.global_position + Vector3.UP * 1.25
+	var query := PhysicsRayQueryParameters3D.create(start, finish)
+	query.exclude = [source.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	return hit.is_empty() or hit.get("collider") == target
+
+func bot_attack(attacker: Node3D, target: Node3D) -> void:
+	if match_finished or not is_instance_valid(target):
+		return
+	var damage := 9.0 if mode == "TDM" else 11.0
+	_damage_target(target, damage, attacker)
+
+func _damage_target(target: Node3D, amount: float, attacker: Node3D) -> void:
+	if target == player:
+		if respawn_protection > 0.0 or player_health <= 0.0:
+			return
+		player_health -= amount
+		if player_health <= 0.0:
+			_player_eliminated()
+	elif target.has_method("take_damage"):
+		target.call("take_damage", amount, attacker)
+
+func _player_eliminated() -> void:
+	player_health = 0.0
+	enemy_score += 1
+	if mode == "SURVIVAL":
+		match_finished = true
+		status_label.text = "MISSION FAILED  |  WAVE %d" % wave
+		return
+	if mode == "TDM" and enemy_score >= match_target:
+		_end_match(false)
+		return
+	status_label.text = "DOWN  |  RESPAWNING"
+	await get_tree().create_timer(2.0).timeout
+	if not match_finished:
+		player.global_position = Vector3(0, 0, 31)
+		player.velocity = Vector3.ZERO
+		player_health = 100.0
+		respawn_protection = 1.5
+
+func _on_bot_eliminated(bot: Node3D, attacker: Node3D) -> void:
+	bots.erase(bot)
+	if mode == "TDM":
+		if int(bot.get("team_id")) == PLAYER_TEAM:
+			enemy_score += 1
+		elif attacker == player or (is_instance_valid(attacker) and int(attacker.get("team_id")) == PLAYER_TEAM):
+			player_score += 1
+	elif mode == "FFA":
+		if attacker == player:
+			player_score += 1
+	elif mode == "SURVIVAL":
+		if attacker == player:
+			player_score += 1
+		if bots.is_empty():
+			wave += 1
+			status_label.text = "WAVE %d INCOMING" % wave
+			get_tree().create_timer(2.0).timeout.connect(_spawn_survival_wave)
+	if mode == "TDM":
+		if player_score >= match_target:
+			_end_match(true)
+		elif enemy_score >= match_target:
+			_end_match(false)
+	elif mode == "FFA" and player_score >= match_target:
+		_end_match(true)
+
+func _end_match(victory: bool) -> void:
+	match_finished = true
+	status_label.text = "MISSION COMPLETE" if victory else "MISSION FAILED"
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+func _cycle_mode() -> void:
+	var index := mode_cycle.find(mode)
+	_start_match(mode_cycle[(index + 1) % mode_cycle.size()])
+
+func _restart_match() -> void:
+	_start_match(mode)
+
+func _update_hud() -> void:
+	if not is_instance_valid(hud):
+		return
+	health_label.text = "HEALTH %03d" % int(maxf(0.0, player_health))
+	score_label.text = "BLUE %02d  |  RED %02d" % [player_score, enemy_score]
+	var data: Dictionary = _current_weapon()
+	ammo_label.text = "%02d / %03d" % [int(data["ammo"]), int(data["reserve"])]
+	weapon_label.text = "%s  |  %s  |  GRENADES %d" % [data["name"], data["role"], grenades]
+	mode_button.text = "MODE: " + mode
+
