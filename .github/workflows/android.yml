@@ -14,31 +14,31 @@ jobs:
       image: barichello/godot-ci:4.3
 
     steps:
-      - name: Get project files
+      - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Prepare Android and export APK
+      - name: Configure Android SDK
         run: |
           apt-get update
           apt-get install -y openjdk-17-jdk unzip wget
 
-          export JAVA_HOME="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")"
-          export ANDROID_HOME="/usr/lib/android-sdk"
-          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+          export ANDROID_HOME=/usr/lib/android-sdk
+          export ANDROID_SDK_ROOT=$ANDROID_HOME
 
           echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
 
-          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
 
-          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz -O /tmp/templates.tpz
-
-          unzip -q /tmp/templates.tpz -d /tmp/godot-templates
-
-          cp /tmp/godot-templates/templates/* "$HOME/.local/share/godot/export_templates/4.3.stable/"
-
-          echo "4.3.stable" > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+          sdkmanager --sdk_root="$ANDROID_HOME" --install \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "cmdline-tools;latest" \
+            "ndk;23.2.8568313" \
+            "cmake;3.10.2.4988404"
 
           mkdir -p "$HOME/.android"
 
@@ -52,6 +52,27 @@ jobs:
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
+      - name: Install Godot templates
+        run: |
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+
+          wget -q \
+            https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz \
+            -O /tmp/templates.tpz
+
+          unzip -q /tmp/templates.tpz -d /tmp/godot-templates
+
+          cp /tmp/godot-templates/templates/* \
+            "$HOME/.local/share/godot/export_templates/4.3.stable/"
+
+          echo "4.3.stable" > \
+            "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+
+      - name: Export APK
+        run: |
+          export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+          export ANDROID_HOME=/usr/lib/android-sdk
+
           mkdir -p "$HOME/.config/godot"
 
           cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
@@ -62,14 +83,11 @@ jobs:
           export/android/android_sdk_path = "$ANDROID_HOME"
           EOF
 
-          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/.android/debug.keystore"
-          export GODOT_ANDROID_KEYSTORE_DEBUG_USER="androiddebugkey"
-          export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD="android"
-
           cd project
           mkdir -p build
 
-          godot --headless --path . --export-debug "Android" build/ECHOES-Sniper-Recon.apk
+          godot --headless --path . \
+            --export-debug "Android" build/ECHOES-Sniper-Recon.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v5
