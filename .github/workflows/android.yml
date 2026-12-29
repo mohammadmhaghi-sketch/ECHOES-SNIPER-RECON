@@ -7,6 +7,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Android APK Build
@@ -14,25 +17,28 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
 
-- name: Setup Android SDK
-  uses: android-actions/setup-android@v3
-  with:
-    packages: ""
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
 
       - name: Install Android SDK Components
         run: |
-          sdkmanager "platform-tools"
-          sdkmanager "platforms;android-34"
-          sdkmanager "build-tools;34.0.0"
-          sdkmanager "ndk;23.2.8568313"
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "ndk;23.2.8568313"
+
+          yes | sdkmanager --licenses
 
       - name: Install Godot 4.3
         run: |
@@ -54,15 +60,15 @@ jobs:
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> $GITHUB_ENV
           echo "JAVA_HOME=$JAVA_HOME" >> $GITHUB_ENV
 
-      - name: Validate Project
+      - name: Validate Godot Project
+        working-directory: project
         run: |
-          cd project
           godot --headless --editor --path . --quit
 
-      - name: Build APK
+      - name: Build Android APK
+        working-directory: project
         run: |
-          mkdir -p project/build
-          cd project
+          mkdir -p build
           godot --headless --path . --export-debug "Android" build/ECHOES-Sniper-Recon.apk
 
       - name: Upload APK
